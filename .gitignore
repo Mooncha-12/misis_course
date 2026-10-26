@@ -1,0 +1,14 @@
+# Виртуальное окружение
+venv/
+.venv/
+env/
+
+# Служебные файлы Jupyter и чекпоинты
+.ipynb_checkpoints/
+
+# Кэш Python
+__pycache__/
+*.pyc
+
+# Настройки VS Code (по желанию)
+.vscode/
