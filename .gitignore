@@ -3,12 +3,23 @@ venv/
 .venv/
 env/
 
-# Служебные файлы Jupyter и чекпоинты
+# Переменные окружения
+.env
+
+# Служебные файлы Jupyter
 .ipynb_checkpoints/
 
 # Кэш Python
 __pycache__/
 *.pyc
 
-# Настройки VS Code (по желанию)
+# Настройки редакторов
 .vscode/
+.idea/
+
+# Учебные материалы
+lectures/
+hw_variant.py
+
+# Шаблон README
+README_шаблон.md
