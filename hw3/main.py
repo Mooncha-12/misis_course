@@ -11,6 +11,7 @@ SERVER_TIMEZONES = {
 }
 # === КОНЕЦ ВАРИАНТА ===
 
+import json
 import re
 from datetime import datetime
 from pathlib import Path
@@ -89,7 +90,6 @@ for filepath in sorted(LOGS_DIR.glob("*.log")):
                 "line_no": line_no,
                 "reason": str(error),
             })
-            print(f"{filepath.name}, строка {line_no}: {error}")
             continue
 
         # Если в записи уже есть Z или смещение, сохраняем этот пояс
@@ -104,14 +104,14 @@ for filepath in sorted(LOGS_DIR.glob("*.log")):
             timestamp = timestamp.replace(tzinfo=server_zone, fold=fold)
 
         moscow_time = timestamp.astimezone(MOSCOW)
-        parsed.append((moscow_time, level, message))
+        parsed.append((moscow_time, level, message, filepath.stem))
 
 levels = {level: 0 for level in LEVELS}
 errors_by_hour_msk = {f"{hour:02d}": 0 for hour in range(24)}
 error_counts = {}
 times = []
 
-for timestamp, level, message in parsed:
+for timestamp, level, message, server in parsed:
     levels[level] += 1
     times.append(timestamp)
 
@@ -119,7 +119,6 @@ for timestamp, level, message in parsed:
         hour = f"{timestamp.hour:02d}"
         errors_by_hour_msk[hour] += 1
 
-        
         template = re.sub(r"\d+", "<N>", message)
         error_counts[template] = error_counts.get(template, 0) + 1
 
@@ -128,25 +127,55 @@ sorted_errors = sorted(error_counts.items(), key=lambda item: (-item[1], item[0]
 top_errors = [[template, count] for template, count in sorted_errors[:5]]
 longest_gap = find_longest_gap(times)
 
-print(f"\nРазобрано строк: {len(parsed)}")
-print(f"Повреждённых строк: {len(bad_lines)}")
+report = {
+    "levels": levels,
+    "errors_by_hour_msk": errors_by_hour_msk,
+    "top_errors": top_errors,
+    "longest_gap": longest_gap,
+    "bad_lines": bad_lines,
+}
+with open(BASE_DIR / "report.json", "w", encoding="utf-8") as file:
+    json.dump(report, file, ensure_ascii=False, indent=2)
 
-print("\nУровни событий")
-for level, count in levels.items():
-    print(f"{level:<10} {count:>5}")
+lines = [
+    "ОТЧЁТ ПО ЛОГАМ | Время московское",
+    f"Разобрано строк: {len(parsed)}. Повреждено: {len(bad_lines)}.",
+]
+if levels["ERROR"]:
+    peak = max(errors_by_hour_msk.values())
+    peak_hours = [hour + ":00" for hour, count in errors_by_hour_msk.items() if count == peak]
+    lines.append(f"Всего ERROR: {levels['ERROR']}. Максимум за час: {peak} ({', '.join(peak_hours)} МСК, по всем дням).")
 
-print("\nОшибки ERROR по часам (МСК)")
-for hour, count in errors_by_hour_msk.items():
-    print(f"{hour}:00  {count:>4}")
-
-print("\nТоп-5 ошибок")
-for template, count in top_errors:
-    print(f"{count:>4}  {template}")
-
-print("\nСамый длинный промежуток без событий (МСК)")
+lines.append("\nСамый длинный перерыв в записях всех серверов")
 if longest_gap is None:
-    print("Недостаточно событий для расчёта")
+    lines.append("Недостаточно событий для расчёта")
 else:
-    print(f"Начало: {longest_gap['start']}")
-    print(f"Конец:  {longest_gap['end']}")
-    print(f"Длительность: {longest_gap['seconds']} с")
+    minutes = longest_gap["seconds"] // 60
+    seconds = longest_gap["seconds"] % 60
+    lines.append(f"Длительность: {minutes} мин {seconds} с")
+    for key, label in [("start", "Начало"), ("end", "Конец")]:
+        moment = datetime.fromisoformat(longest_gap[key])
+        lines.append(f"{label}: {moment:%d.%m.%Y %H:%M:%S}")
+        for timestamp, level, message, server in parsed:
+            if timestamp == moment:
+                lines.append(f"  {server} | {level} | {message}")
+
+lines.append("\nУровни событий")
+for level, count in levels.items():
+    lines.append(f"{level:<10} {count:>5}")
+
+lines.append("\nТоп-5 ошибок ERROR")
+for template, count in top_errors:
+    lines.append(f"{count:>4}  {template}")
+
+lines.append("\nОшибки ERROR по часам (МСК)")
+for hour, count in errors_by_hour_msk.items():
+    lines.append(f"{hour}:00  {count:>4}")
+
+lines.append(f"\nНераспознанные строки: {len(bad_lines)}")
+for entry in bad_lines:
+    lines.append(f"{entry['file']}, строка {entry['line_no']}: {entry['reason']}")
+
+summary = "\n".join(lines)
+(BASE_DIR / "report.txt").write_text(summary + "\n", encoding="utf-8")
+print(summary)
